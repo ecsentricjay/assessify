@@ -233,7 +233,7 @@ export async function signUp(formData: {
   }
 
   // REMOVED: student wallet creation block — the trigger now creates the wallet
-  // for all users with the ₦1000 signup bonus, so this is no longer needed here
+  // for all users (empty balance — the signup bonus was removed), so this is no longer needed here
 
   // Send welcome email
   try {

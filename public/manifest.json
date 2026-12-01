@@ -1,7 +1,7 @@
 {
-  "name": "Assessify — Free JAMB CBT Practice & Assessments",
+  "name": "Assessify — Continuous Assessment, AI Study Aid & CBT Practice",
   "short_name": "Assessify",
-  "description": "Practise JAMB CBT with timed tests, worked solutions and instant scoring. Assessments, AI Study Aid and more for Nigerian students and lecturers.",
+  "description": "Digital continuous assessment for tertiary institutions, plus AI Study Aid and CBT practice for students, and grading tools for lecturers.",
   "id": "/",
   "start_url": "/?source=pwa",
   "scope": "/",

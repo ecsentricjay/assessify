@@ -99,7 +99,7 @@ export function PwaInstall() {
           <img src="/icons/icon-192.png" alt="" className="h-12 w-12 shrink-0 rounded-xl" />
           <div className="min-w-0 flex-1">
             <p className="font-bold text-slate-900">Install Assessify</p>
-            <p className="text-sm text-slate-600">Practise JAMB CBT in one tap from your home screen. Free, fast and no app store needed.</p>
+            <p className="text-sm text-slate-600">Continuous assessments, AI Study Aid and CBT practice in one tap from your home screen. Fast, and no app store needed.</p>
           </div>
           <button onClick={dismiss} aria-label="Not now" className="rounded-full p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700">
             <X className="h-5 w-5" />

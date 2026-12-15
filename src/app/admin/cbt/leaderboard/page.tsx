@@ -1,14 +1,15 @@
 'use client'
 
-import { useState, useEffect } from 'react'
-import { BarChart3, Download, RefreshCw, AlertCircle, Users, Trophy } from 'lucide-react'
+import { useState, useEffect, useCallback } from 'react'
+import { Download, RefreshCw, AlertCircle, Users, Trophy } from 'lucide-react'
 import { toast } from 'sonner'
 import {
-  getAllBundleLeaderboards,
   getLeaderboard,
+  getLeaderboardSubjects,
   exportLeaderboardData,
-  recalculateLeaderboard,
-  type BundleLeaderboardInfo,
+  type LeaderboardEntry,
+  type LeaderboardStats,
+  type LeaderboardSubject,
 } from '@/lib/actions/cbt-leaderboard.actions'
 import { LeaderboardTable } from '@/components/cbt/LeaderboardTable'
 
@@ -18,304 +19,137 @@ const PERIODS = [
   { label: 'Last 30 Days', value: '30d' },
   { label: 'Last 3 Months', value: '90d' },
 ] as const
+type PeriodValue = (typeof PERIODS)[number]['value']
 
-type PeriodValue = typeof PERIODS[number]['value']
-
-function getDateFrom(period: PeriodValue): string | undefined {
-  if (period === 'all') return undefined
-  const days = period === '7d' ? 7 : period === '30d' ? 30 : 90
-  return new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString()
-}
+const dateFrom = (p: PeriodValue) =>
+  p === 'all' ? undefined : new Date(Date.now() - (p === '7d' ? 7 : p === '30d' ? 30 : 90) * 86_400_000).toISOString()
 
 export default function AdminLeaderboardPage() {
-  const [bundles, setBundles] = useState<BundleLeaderboardInfo[]>([])
-  const [selectedBundle, setSelectedBundle] = useState<string | null>(null)
-  const [leaderboard, setLeaderboard] = useState<any[]>([])
+  const [subjects, setSubjects] = useState<LeaderboardSubject[]>([])
+  const [overall, setOverall] = useState(0)
+  const [subject, setSubject] = useState('all')
+  const [period, setPeriod] = useState<PeriodValue>('all')
+  const [entries, setEntries] = useState<LeaderboardEntry[]>([])
+  const [stats, setStats] = useState<LeaderboardStats | null>(null)
+  const [page, setPage] = useState(1)
   const [loading, setLoading] = useState(true)
   const [exporting, setExporting] = useState(false)
-  const [recalculating, setRecalculating] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [selectedPeriod, setSelectedPeriod] = useState<PeriodValue>('all')
 
-  // Fetch bundles on mount
   useEffect(() => {
-    fetchBundles()
+    getLeaderboardSubjects().then((res) => {
+      if (res.success && res.data) {
+        setSubjects(res.data.subjects)
+        setOverall(res.data.overallParticipants)
+      }
+    })
   }, [])
 
-  // Fetch leaderboard when bundle or period changes
+  const load = useCallback(async () => {
+    setLoading(true)
+    setError(null)
+    const res = await getLeaderboard({ courseId: subject, limit: 200, dateFrom: dateFrom(period) })
+    if (res.success && res.data) {
+      setEntries(res.data.leaderboard)
+      setStats(res.data.stats)
+      setPage(1)
+    } else {
+      setError(res.error || 'Failed to load leaderboard')
+    }
+    setLoading(false)
+  }, [subject, period])
+
   useEffect(() => {
-    if (selectedBundle) {
-      fetchLeaderboard()
-    }
-  }, [selectedBundle, selectedPeriod])
+    load()
+  }, [load])
 
-  const fetchBundles = async () => {
-    try {
-      setLoading(true)
-      const result = await getAllBundleLeaderboards()
-
-      if (result.success && result.data) {
-        setBundles(result.data)
-
-        if (result.data.length > 0 && !selectedBundle) {
-          setSelectedBundle(result.data[0].bundleId)
-        }
-      } else {
-        setError('Failed to load bundles')
-      }
-    } catch (err) {
-      console.error('Failed to fetch bundles:', err)
-      setError('An error occurred')
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const fetchLeaderboard = async () => {
-    if (!selectedBundle) return
-
-    try {
-      setLoading(true)
-      const result = await getLeaderboard(selectedBundle, {
-        limit: 200,
-        dateFrom: getDateFrom(selectedPeriod),
-      })
-
-      if (result.success && result.data) {
-        setLeaderboard(result.data.leaderboard)
-      } else {
-        setError('Failed to fetch leaderboard')
-      }
-    } catch (err) {
-      console.error('Failed to fetch leaderboard:', err)
-      setError('An error occurred')
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const handleExport = async () => {
-    if (!selectedBundle) return
-
-    try {
-      setExporting(true)
-      const result = await exportLeaderboardData(selectedBundle, 200)
-
-      if (result.success && result.data) {
-        const csvData = (result.data as any).csv
-        if (csvData) {
-          const blob = new Blob([csvData], { type: 'text/csv' })
-          const url = URL.createObjectURL(blob)
-          const a = document.createElement('a')
-          a.href = url
-          a.download = `leaderboard-${selectedBundle}-${new Date().toISOString().split('T')[0]}.csv`
-          document.body.appendChild(a)
-          a.click()
-          document.body.removeChild(a)
-          URL.revokeObjectURL(url)
-          toast.success('Leaderboard exported successfully')
-        }
-      } else {
-        toast.error(result.error || 'Failed to export')
-      }
-    } catch (err) {
-      console.error('Export error:', err)
-      toast.error('Failed to export leaderboard')
-    } finally {
-      setExporting(false)
-    }
-  }
-
-  const handleRecalculate = async () => {
-    if (!selectedBundle) return
-
-    if (!confirm('This will recalculate the leaderboard from all practice sessions. Continue?')) {
-      return
-    }
-
-    try {
-      setRecalculating(true)
-      const result = await recalculateLeaderboard(selectedBundle)
-
-      if (result.success) {
-        toast.success('Leaderboard recalculated successfully')
-        await fetchLeaderboard()
-      } else {
-        toast.error(result.error || 'Failed to recalculate')
-      }
-    } catch (err) {
-      console.error('Recalculation error:', err)
-      toast.error('Failed to recalculate leaderboard')
-    } finally {
-      setRecalculating(false)
-    }
-  }
-
-  const currentBundle = bundles.find((b) => b.bundleId === selectedBundle)
-
-  if (loading && bundles.length === 0) {
-    return (
-      <div className="min-h-screen bg-gray-50 p-8">
-        <div className="animate-pulse space-y-6">
-          <div className="h-10 bg-gray-300 rounded w-64" />
-          <div className="h-64 bg-gray-300 rounded" />
-        </div>
-      </div>
-    )
+  async function exportCsv() {
+    setExporting(true)
+    const res = await exportLeaderboardData(subject, 200)
+    setExporting(false)
+    if (!res.success || !res.data) return toast.error(res.error || 'Failed to export')
+    const blob = new Blob([res.data.csv], { type: 'text/csv;charset=utf-8;' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `leaderboard-${subject}-${new Date().toISOString().split('T')[0]}.csv`
+    a.click()
+    URL.revokeObjectURL(url)
+    toast.success('Leaderboard exported')
   }
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      {/* Header */}
-      <div className="bg-white border-b">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-          <div className="flex items-center gap-3 mb-6">
-            <BarChart3 className="w-8 h-8 text-blue-600" />
-            <h1 className="text-3xl font-bold text-gray-900">Leaderboard Management</h1>
+    <div className="min-h-screen bg-gray-50 p-4 sm:p-8">
+      <div className="mx-auto max-w-6xl space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="flex items-center gap-2 text-3xl font-bold text-gray-900">
+              <Trophy className="h-8 w-8 text-yellow-500" /> CBT Leaderboard
+            </h1>
+            <p className="text-gray-600">Live ranking of every student who has completed timed practice tests — free or paid, Jambites included.</p>
           </div>
-
-          <p className="text-gray-600">Monitor and manage CBT practice leaderboards across all bundles</p>
+          <div className="flex gap-2">
+            <button onClick={load} disabled={loading} className="flex items-center gap-2 rounded-lg border bg-white px-4 py-2 font-medium hover:bg-gray-50 disabled:opacity-50">
+              <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /> Refresh
+            </button>
+            <button onClick={exportCsv} disabled={exporting} className="flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 font-medium text-white hover:bg-blue-700 disabled:opacity-50">
+              <Download className="h-4 w-4" /> {exporting ? 'Exporting…' : 'Export top 200 (CSV)'}
+            </button>
+          </div>
         </div>
-      </div>
 
-      {/* Main Content */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        {error && (
-          <div className="flex items-center gap-3 p-4 bg-red-50 border border-red-200 rounded-lg text-red-700 mb-6">
-            <AlertCircle className="w-5 h-5 shrink-0" />
-            <p className="font-medium">{error}</p>
-          </div>
-        )}
-
-        {bundles.length === 0 ? (
-          <div className="text-center py-12 bg-white rounded-lg border">
-            <Trophy className="w-12 h-12 text-gray-400 mx-auto mb-4" />
-            <h2 className="text-lg font-semibold text-gray-900 mb-2">No Leaderboards Yet</h2>
-            <p className="text-gray-600">Leaderboards will appear once students complete practice sessions.</p>
-          </div>
-        ) : (
-          <>
-            {/* Bundles Overview */}
-            <div className="mb-8">
-              <h2 className="text-2xl font-bold text-gray-900 mb-6">Bundle Leaderboards</h2>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {bundles.map((bundle) => (
-                  <button
-                    key={bundle.bundleId}
-                    onClick={() => setSelectedBundle(bundle.bundleId)}
-                    className={`text-left p-6 rounded-lg border-2 transition-all ${
-                      selectedBundle === bundle.bundleId
-                        ? 'bg-blue-50 border-blue-500 ring-2 ring-blue-200'
-                        : 'bg-white border-gray-200 hover:border-gray-300'
-                    }`}
-                  >
-                    <h3 className="font-semibold text-gray-900 mb-2">{bundle.bundleName}</h3>
-                    <div className="space-y-1 text-sm text-gray-600">
-                      <div className="flex items-center gap-2">
-                        <Users className="w-4 h-4" />
-                        <span>{bundle.participantCount} participants</span>
-                      </div>
-                      {bundle.topPerformer && (
-                        <div className="flex items-center gap-2">
-                          <Trophy className="w-4 h-4 text-yellow-500" />
-                          <span>Top: {bundle.topPerformer}</span>
-                        </div>
-                      )}
-                      {bundle.topScore && (
-                        <div className="text-sm">
-                          <span className="font-medium text-blue-600">{Math.round(bundle.topScore)} pts</span>
-                        </div>
-                      )}
-                    </div>
-                  </button>
-                ))}
-              </div>
+        <div className="space-y-4 rounded-xl border bg-white p-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="text-sm font-medium text-gray-700">Subject</label>
+            <select value={subject} onChange={(e) => setSubject(e.target.value)} className="rounded-lg border border-gray-300 px-3 py-2 font-medium">
+              <option value="all">All subjects ({overall} students)</option>
+              {subjects.map((s) => (
+                <option key={s.courseId} value={s.courseId}>
+                  {s.title} ({s.participantCount})
+                </option>
+              ))}
+            </select>
+            <div className="ml-auto flex flex-wrap gap-2">
+              {PERIODS.map((p) => (
+                <button
+                  key={p.value}
+                  onClick={() => setPeriod(p.value)}
+                  className={`rounded-full px-3 py-1.5 text-sm font-medium ${period === p.value ? 'bg-blue-600 text-white' : 'border border-gray-300 bg-white text-gray-600 hover:border-blue-400'}`}
+                >
+                  {p.label}
+                </button>
+              ))}
             </div>
+          </div>
+        </div>
 
-            {/* Leaderboard Details */}
-            {selectedBundle && currentBundle && (
-              <div className="space-y-6">
-                {/* Actions */}
-                <div className="bg-white rounded-lg border border-gray-200 p-6">
-                  <h3 className="text-lg font-semibold text-gray-900 mb-4">Leaderboard Actions</h3>
-
-                  <div className="flex flex-wrap gap-3">
-                    <button
-                      onClick={handleExport}
-                      disabled={exporting || loading}
-                      className="flex items-center gap-2 px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded-lg font-medium transition-colors disabled:opacity-50"
-                    >
-                      <Download className="w-4 h-4" />
-                      {exporting ? 'Exporting...' : 'Export CSV'}
-                    </button>
-
-                    <button
-                      onClick={handleRecalculate}
-                      disabled={recalculating || loading}
-                      className="flex items-center gap-2 px-4 py-2 bg-orange-600 hover:bg-orange-700 text-white rounded-lg font-medium transition-colors disabled:opacity-50"
-                    >
-                      <RefreshCw className={`w-4 h-4 ${recalculating ? 'animate-spin' : ''}`} />
-                      {recalculating ? 'Recalculating...' : 'Recalculate'}
-                    </button>
-
-                    <button
-                      onClick={fetchLeaderboard}
-                      disabled={loading}
-                      className="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-medium transition-colors disabled:opacity-50"
-                    >
-                      <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-                      Refresh
-                    </button>
-                  </div>
-
-                  <div className="mt-4 p-4 bg-blue-50 border border-blue-200 rounded text-sm text-blue-700">
-                    <p>
-                      <span className="font-medium">{currentBundle.participantCount}</span> students have completed
-                      practice sessions for this bundle.
-                    </p>
-                  </div>
-                </div>
-
-                {/* Leaderboard Table */}
-                <div className="bg-white rounded-lg border border-gray-200 p-6">
-                  <div className="mb-6">
-                    <h3 className="text-lg font-semibold text-gray-900 mb-4">
-                      {currentBundle.bundleName} Leaderboard
-                    </h3>
-
-                    {/* Period Filter */}
-                    <div className="flex items-center gap-3 mb-4">
-                      <span className="text-sm font-medium text-gray-700">Period:</span>
-                      <div className="flex gap-2 flex-wrap">
-                        {PERIODS.map((p) => (
-                          <button
-                            key={p.value}
-                            onClick={() => setSelectedPeriod(p.value)}
-                            className={`px-3 py-1.5 rounded-full text-sm font-medium transition-colors ${
-                              selectedPeriod === p.value
-                                ? 'bg-blue-600 text-white shadow-sm'
-                                : 'bg-white text-gray-600 border border-gray-300 hover:border-blue-400 hover:text-blue-600'
-                            }`}
-                          >
-                            {p.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-
-                  <LeaderboardTable
-                    entries={leaderboard}
-                    loading={loading}
-                    pageSize={50}
-                    currentPage={1}
-                    showStats={true}
-                  />
-                </div>
-              </div>
-            )}
-          </>
+        {error && (
+          <div className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 p-4 text-red-700">
+            <AlertCircle className="h-5 w-5" /> {error}
+          </div>
         )}
+
+        {stats && (
+          <div className="grid grid-cols-2 gap-4 md:grid-cols-3">
+            <div className="rounded-xl border bg-white p-4">
+              <p className="flex items-center gap-1 text-sm text-gray-500"><Users className="h-4 w-4" /> Ranked students</p>
+              <p className="text-3xl font-bold text-gray-900">{stats.totalParticipants}</p>
+            </div>
+            <div className="rounded-xl border bg-white p-4">
+              <p className="text-sm text-gray-500">Top performance score</p>
+              <p className="text-3xl font-bold text-yellow-600">{Math.round(stats.topScore)}</p>
+            </div>
+            <div className="rounded-xl border bg-white p-4">
+              <p className="text-sm text-gray-500">Average performance score</p>
+              <p className="text-3xl font-bold text-gray-900">{Math.round(stats.averageScore)}</p>
+            </div>
+          </div>
+        )}
+
+        <LeaderboardTable entries={entries} loading={loading} pageSize={50} currentPage={page} onPageChange={setPage} showStats={false} />
+        <p className="text-xs text-gray-500">
+          Ranking = average score on timed (exam mode) tests of 10+ questions, with a small boost for taking more tests (up to 10). Students see shortened names; the CSV export has full names, email and student type.
+        </p>
       </div>
     </div>
   )

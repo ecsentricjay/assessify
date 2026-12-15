@@ -65,6 +65,7 @@ const navigation = [
       { name: 'Courses', href: '/admin/cbt/courses' },
       { name: 'Bundles', href: '/admin/cbt/bundles' },
       { name: 'Subscriptions', href: '/admin/cbt/subscriptions' },
+      { name: 'Usage & Jambites', href: '/admin/cbt/usage' },
       { name: 'Analytics', href: '/admin/cbt/analytics' },
       { name: 'Leaderboard', href: '/admin/cbt/leaderboard' },
     ],

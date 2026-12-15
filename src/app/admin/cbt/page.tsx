@@ -189,6 +189,21 @@ export default function AdminCBTDashboard() {
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
                 <BarChart3 className="w-5 h-5" />
+                Usage &amp; Jambites
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              <p className="text-sm text-gray-600">See who is practising, Jambite activity, weak topics and what students want to study</p>
+              <Button asChild className="w-full">
+                <Link href="/admin/cbt/usage">View Usage</Link>
+              </Button>
+            </CardContent>
+          </Card>
+
+          <Card className="hover:shadow-lg transition-shadow">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <BarChart3 className="w-5 h-5" />
                 Analytics
               </CardTitle>
             </CardHeader>

@@ -37,7 +37,7 @@ export function LeaderboardShare({
   }
 
   const shareText = getShareText()
-  const shareUrl = `${baseUrl}/student/cbt/leaderboard?bundle=${bundleName.replace(/\s+/g, '-')}`
+  const shareUrl = `${baseUrl}/student/cbt/leaderboard`
   const encodedText = encodeURIComponent(shareText)
   const encodedUrl = encodeURIComponent(shareUrl)
 

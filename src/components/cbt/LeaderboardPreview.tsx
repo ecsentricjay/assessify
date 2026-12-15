@@ -63,7 +63,7 @@ export function LeaderboardPreview({
           Complete more practice sessions to appear on the {bundleName} leaderboard.
         </p>
         <Link
-          href={`/student/cbt/leaderboard?bundle=${bundleId}`}
+          href={`/student/cbt/leaderboard?subject=${bundleId}`}
           className="inline-flex items-center gap-2 text-blue-600 hover:text-blue-700 font-medium"
         >
           View Leaderboard
@@ -128,7 +128,7 @@ export function LeaderboardPreview({
       </div>
 
       <Link
-        href={`/student/cbt/leaderboard?bundle=${bundleId}`}
+        href={`/student/cbt/leaderboard?subject=${bundleId}`}
         className="inline-flex items-center gap-2 bg-orange-500 hover:bg-orange-600 text-white px-4 py-2 rounded-lg font-medium transition-colors"
       >
         View Full Leaderboard

@@ -5,10 +5,10 @@ import { Trophy, Share2, RefreshCw, AlertCircle } from 'lucide-react'
 import { toast } from 'sonner'
 import {
   getLeaderboard,
-  getMyLeaderboardPosition,
-  getAllBundleLeaderboards,
+  getLeaderboardSubjects,
   type LeaderboardEntry,
-  type BundleLeaderboardInfo,
+  type LeaderboardSubject,
+  type MyLeaderboardPosition,
 } from '@/lib/actions/cbt-leaderboard.actions'
 import { LeaderboardTable } from '@/components/cbt/LeaderboardTable'
 import { LeaderboardShare } from '@/components/cbt/LeaderboardShare'
@@ -29,63 +29,44 @@ function getDateFrom(period: PeriodValue): string | undefined {
 }
 
 export default function LeaderboardPage() {
-  const [bundles, setBundles] = useState<BundleLeaderboardInfo[]>([])
-  const [selectedBundle, setSelectedBundle] = useState<string>('')
+  const [subjects, setSubjects] = useState<LeaderboardSubject[]>([])
+  const [overallCount, setOverallCount] = useState(0)
+  const [selectedSubject, setSelectedSubject] = useState<string>('all')
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([])
-  const [myPosition, setMyPosition] = useState<any>(null)
+  const [myPosition, setMyPosition] = useState<MyLeaderboardPosition | null>(null)
+  const [minQuestions, setMinQuestions] = useState(10)
   const [loading, setLoading] = useState(true)
   const [currentPage, setCurrentPage] = useState(1)
   const [error, setError] = useState<string | null>(null)
   const [showShare, setShowShare] = useState(false)
   const [selectedPeriod, setSelectedPeriod] = useState<PeriodValue>('all')
 
-  // Fetch bundles on mount
+  // Subjects that have ranked students
   useEffect(() => {
-    fetchBundles()
+    getLeaderboardSubjects().then((res) => {
+      if (res.success && res.data) {
+        setSubjects(res.data.subjects)
+        setOverallCount(res.data.overallParticipants)
+        // ?subject=<id> deep link (from the dashboard preview card)
+        const wanted = new URLSearchParams(window.location.search).get('subject')
+        if (wanted && res.data.subjects.some((x) => x.courseId === wanted)) setSelectedSubject(wanted)
+      }
+    })
   }, [])
 
-  // Fetch leaderboard when bundle or period changes
-  useEffect(() => {
-    if (selectedBundle) {
-      fetchLeaderboard()
-      fetchMyPosition()
-    }
-  }, [selectedBundle, selectedPeriod])
-
-  const fetchBundles = async () => {
-    try {
-      const result = await getAllBundleLeaderboards()
-
-      if (result.success && result.data) {
-        setBundles(result.data)
-
-        // Auto-select first bundle
-        if (result.data.length > 0 && !selectedBundle) {
-          setSelectedBundle(result.data[0].bundleId)
-        }
-      } else {
-        setError('Failed to load bundles')
-      }
-    } catch (err) {
-      console.error('Failed to fetch bundles:', err)
-      setError('An error occurred')
-    }
-  }
-
   const fetchLeaderboard = useCallback(async () => {
-    if (!selectedBundle) return
-
     try {
       setLoading(true)
       setError(null)
-
-      const result = await getLeaderboard(selectedBundle, {
+      const result = await getLeaderboard({
+        courseId: selectedSubject,
         limit: 200,
         dateFrom: getDateFrom(selectedPeriod),
       })
-
       if (result.success && result.data) {
         setLeaderboard(result.data.leaderboard)
+        setMyPosition(result.data.me)
+        setMinQuestions(result.data.minQuestions)
         setCurrentPage(1)
       } else {
         setError(result.error || 'Failed to fetch leaderboard')
@@ -96,30 +77,22 @@ export default function LeaderboardPage() {
     } finally {
       setLoading(false)
     }
-  }, [selectedBundle, selectedPeriod])
+  }, [selectedSubject, selectedPeriod])
 
-  const fetchMyPosition = useCallback(async () => {
-    if (!selectedBundle) return
-
-    try {
-      const result = await getMyLeaderboardPosition(selectedBundle)
-
-      if (result.success && result.data) {
-        setMyPosition(result.data)
-      }
-    } catch (err) {
-      console.error('Failed to fetch position:', err)
-    }
-  }, [selectedBundle])
+  useEffect(() => {
+    fetchLeaderboard()
+  }, [fetchLeaderboard])
 
   const handleRefresh = async () => {
-    toast.loading('Refreshing leaderboard...')
-    await Promise.all([fetchLeaderboard(), fetchMyPosition()])
-    toast.dismiss()
+    await fetchLeaderboard()
     toast.success('Leaderboard updated')
   }
 
-  const selectedBundleInfo = bundles.find((b) => b.bundleId === selectedBundle)
+  const selectedBundleInfo = {
+    bundleName: selectedSubject === 'all' ? 'Overall' : subjects.find((x) => x.courseId === selectedSubject)?.title ?? 'Subject',
+  }
+  const selectedBundle = selectedSubject
+  const bundles = subjects
   const topPerformers = leaderboard.slice(0, 3)
 
   return (
@@ -142,54 +115,42 @@ export default function LeaderboardPage() {
             </button>
           </div>
 
-          {/* Bundle Selector */}
-          {bundles.length > 0 && (
-            <>
-              <div className="flex items-center gap-4">
-                <label className="text-sm font-medium text-gray-700">Select Bundle:</label>
-                <select
-                  value={selectedBundle}
-                  onChange={(e) => setSelectedBundle(e.target.value)}
-                  className="flex-1 sm:flex-none px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 font-medium"
+          {/* Subject selector */}
+          <div className="flex items-center gap-4">
+            <label className="text-sm font-medium text-gray-700">Subject:</label>
+            <select
+              value={selectedSubject}
+              onChange={(e) => setSelectedSubject(e.target.value)}
+              className="flex-1 sm:flex-none px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 font-medium"
+            >
+              <option value="all">All subjects ({overallCount} students)</option>
+              {subjects.map((x) => (
+                <option key={x.courseId} value={x.courseId}>
+                  {x.title} ({x.participantCount} students)
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Period Filter */}
+          <div className="flex items-center gap-3 mt-4">
+            <span className="text-sm font-medium text-gray-700">Period:</span>
+            <div className="flex gap-2 flex-wrap">
+              {PERIODS.map((p) => (
+                <button
+                  key={p.value}
+                  onClick={() => setSelectedPeriod(p.value)}
+                  className={`px-3 py-1.5 rounded-full text-sm font-medium transition-colors ${
+                    selectedPeriod === p.value
+                      ? 'bg-blue-600 text-white shadow-sm'
+                      : 'bg-white text-gray-600 border border-gray-300 hover:border-blue-400 hover:text-blue-600'
+                  }`}
                 >
-                  {bundles.map((bundle) => (
-                    <option key={bundle.bundleId} value={bundle.bundleId}>
-                      {bundle.bundleName} ({bundle.participantCount} participants)
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Period Filter */}
-              {selectedBundle && (
-                <div className="flex items-center gap-3 mt-4">
-                  <span className="text-sm font-medium text-gray-700">Period:</span>
-                  <div className="flex gap-2 flex-wrap">
-                    {PERIODS.map((p) => (
-                      <button
-                        key={p.value}
-                        onClick={() => setSelectedPeriod(p.value)}
-                        className={`px-3 py-1.5 rounded-full text-sm font-medium transition-colors ${
-                          selectedPeriod === p.value
-                            ? 'bg-blue-600 text-white shadow-sm'
-                            : 'bg-white text-gray-600 border border-gray-300 hover:border-blue-400 hover:text-blue-600'
-                        }`}
-                      >
-                        {p.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </>
-          )}
-
-          {bundles.length === 0 && !loading && (
-            <div className="flex items-center gap-2 p-4 bg-amber-50 border border-amber-200 rounded-lg text-amber-700">
-            <AlertCircle className="w-5 h-5 shrink-0" />
-              <span>No bundles with leaderboards yet. Start practicing!</span>
+                  {p.label}
+                </button>
+              ))}
             </div>
-          )}
+          </div>
         </div>
       </div>
 
@@ -210,7 +171,7 @@ export default function LeaderboardPage() {
           </div>
         )}
 
-        {selectedBundle && !error && (
+        {!error && (
           <>
             {/* Your Position Card */}
             {myPosition?.onLeaderboard ? (
@@ -226,7 +187,7 @@ export default function LeaderboardPage() {
                       </div>
                       <div>
                         <p className="text-sm text-gray-600">Score</p>
-                        <p className="text-3xl font-bold text-gray-900">{Math.round(myPosition.performanceScore)}</p>
+                        <p className="text-3xl font-bold text-gray-900">{Math.round(myPosition.performanceScore ?? 0)}</p>
                         <p className="text-xs text-gray-500">points</p>
                       </div>
                       <div>
@@ -236,7 +197,7 @@ export default function LeaderboardPage() {
                       </div>
                       <div>
                         <p className="text-sm text-gray-600">Avg Score</p>
-                        <p className="text-3xl font-bold text-gray-900">{myPosition.averageScore.toFixed(1)}%</p>
+                        <p className="text-3xl font-bold text-gray-900">{(myPosition.averageScore ?? 0).toFixed(1)}%</p>
                         <p className="text-xs text-gray-500">average</p>
                       </div>
                     </div>
@@ -260,12 +221,12 @@ export default function LeaderboardPage() {
                 </div>
 
                 {/* Share Section */}
-                {showShare && selectedBundleInfo && (
+                {showShare && (
                   <LeaderboardShare
                     bundleName={selectedBundleInfo.bundleName}
-                    rank={myPosition.rank}
-                    score={myPosition.performanceScore}
-                    totalParticipants={myPosition.totalParticipants}
+                    rank={myPosition.rank!}
+                    score={myPosition.performanceScore!}
+                    totalParticipants={myPosition.totalParticipants!}
                   />
                 )}
               </div>
@@ -273,10 +234,7 @@ export default function LeaderboardPage() {
               <div className="bg-linear-to-r from-orange-50 to-yellow-50 rounded-lg border border-orange-200 p-6">
                 <h2 className="text-xl font-bold text-gray-900 mb-2">Welcome to the Leaderboard!</h2>
                 <p className="text-gray-700 mb-2">
-                  You're not on this leaderboard yet. Complete practice sessions to earn points and appear here.
-                </p>
-                <p className="text-sm text-gray-600">
-                  Performance Score = (Sessions × 10) + (Avg Score × 2) - (Avg Time / 60)
+                  You're not on this leaderboard yet. Finish a timed (exam mode) test of at least {minQuestions} questions to appear here.
                 </p>
               </div>
             )}
@@ -348,6 +306,9 @@ export default function LeaderboardPage() {
                 onPageChange={setCurrentPage}
                 showStats={true}
               />
+              <p className="mt-4 text-xs text-gray-500">
+                Ranking = your average score across timed (exam mode) tests of {minQuestions}+ questions, with a small boost for taking more tests (up to 10). Names are shortened to protect privacy.
+              </p>
             </div>
           </>
         )}
